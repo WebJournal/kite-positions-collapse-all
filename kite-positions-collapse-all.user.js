@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Kite Positions - Collapse All Groups
 // @namespace    kite-positions-collapse-all
-// @version      1.0.0
+// @version      1.1.0
 // @description  Adds "Collapse All" / "Expand All" buttons for the grouped rows on Zerodha Kite's Positions page, and auto-collapses groups whenever you land on the page.
 // @author       pankaj
 // @match        https://kite.zerodha.com/*
@@ -18,6 +18,7 @@
   const GROUP_ROW_SELECTOR = 'tr.group-header-cell[role="button"]';
 
   const BAR_ID = 'kpca-bar';
+  const POSITION_KEY = 'kpca-bar-position'; // remembers where you dragged the bar
   const AUTO_COLLAPSE_ATTEMPTS = 20; // keep polling for ~6s while the table mounts
   const AUTO_COLLAPSE_INTERVAL_MS = 300;
 
@@ -47,7 +48,16 @@
     const bar = document.createElement('div');
     bar.id = BAR_ID;
     bar.style.cssText =
-      'position:fixed;right:20px;bottom:20px;z-index:99999;display:flex;gap:8px;font-family:inherit;';
+      'position:fixed;right:20px;bottom:20px;z-index:99999;display:flex;align-items:center;gap:8px;font-family:inherit;';
+
+    // Drag handle: grab the grip to move the whole bar. Only the grip starts a
+    // drag, so the buttons keep behaving like plain buttons.
+    const handle = document.createElement('div');
+    handle.textContent = '\u22EE\u22EE';
+    handle.title = 'Drag to move';
+    handle.style.cssText =
+      'padding:6px 4px;font-size:14px;line-height:1;letter-spacing:-3px;color:#888;' +
+      'background:rgba(128,128,128,.15);border-radius:4px;cursor:grab;user-select:none;touch-action:none;';
 
     const buttonStyle = (bg) =>
       `padding:8px 14px;font-size:12px;font-weight:600;border-radius:4px;border:none;` +
@@ -65,9 +75,75 @@
     expandBtn.style.cssText = buttonStyle('#5a5a5a');
     expandBtn.addEventListener('click', () => setAllGroups(true));
 
+    bar.appendChild(handle);
     bar.appendChild(collapseBtn);
     bar.appendChild(expandBtn);
     document.body.appendChild(bar);
+
+    restorePosition(bar);
+    makeDraggable(bar, handle);
+  }
+
+  // Switch from right/bottom anchoring to explicit left/top, clamped so the
+  // bar can never end up off-screen (e.g. after resizing the window).
+  function moveBarTo(bar, left, top) {
+    const maxLeft = window.innerWidth - bar.offsetWidth;
+    const maxTop = window.innerHeight - bar.offsetHeight;
+    bar.style.left = `${Math.max(0, Math.min(left, maxLeft))}px`;
+    bar.style.top = `${Math.max(0, Math.min(top, maxTop))}px`;
+    bar.style.right = 'auto';
+    bar.style.bottom = 'auto';
+  }
+
+  function restorePosition(bar) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(POSITION_KEY));
+      if (saved && typeof saved.left === 'number' && typeof saved.top === 'number') {
+        moveBarTo(bar, saved.left, saved.top);
+      }
+    } catch (e) {
+      // no saved position (or storage blocked) — keep the default corner
+    }
+  }
+
+  function makeDraggable(bar, handle) {
+    let offsetX = 0;
+    let offsetY = 0;
+
+    const onMove = (e) => moveBarTo(bar, e.clientX - offsetX, e.clientY - offsetY);
+
+    const onUp = () => {
+      handle.style.cursor = 'grab';
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      try {
+        const rect = bar.getBoundingClientRect();
+        localStorage.setItem(POSITION_KEY, JSON.stringify({ left: rect.left, top: rect.top }));
+      } catch (e) {
+        // storage blocked — position just won't persist
+      }
+    };
+
+    handle.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      const rect = bar.getBoundingClientRect();
+      offsetX = e.clientX - rect.left;
+      offsetY = e.clientY - rect.top;
+      handle.style.cursor = 'grabbing';
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    });
+
+    // Double-click the grip to snap back to the default bottom-right corner.
+    handle.addEventListener('dblclick', () => {
+      bar.style.left = bar.style.top = '';
+      bar.style.right = bar.style.bottom = '20px';
+      try {
+        localStorage.removeItem(POSITION_KEY);
+      } catch (e) {
+        // ignore
+      }
+    });
   }
 
   function removeBar() {

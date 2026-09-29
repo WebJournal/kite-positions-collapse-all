@@ -39,6 +39,9 @@ files, just open the raw file in your browser and it'll prompt you to install it
   any time, e.g. after opening a new position or switching between the
   **Day** / **Net** tabs (switching tabs doesn't re-trigger auto-collapse,
   since it's a local UI toggle rather than a page navigation).
+- Drag the **⋮⋮** grip on the left of the buttons to move them anywhere on
+  screen. The position is remembered. Double-click the grip to put them back
+  in the bottom-right corner.
 
 ## How it works
 
