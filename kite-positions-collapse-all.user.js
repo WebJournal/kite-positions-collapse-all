@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Kite Positions - Collapse All Groups
 // @namespace    kite-positions-collapse-all
-// @version      1.1.0
+// @version      1.2.0
 // @description  Adds "Collapse All" / "Expand All" buttons for the grouped rows on Zerodha Kite's Positions page, and auto-collapses groups whenever you land on the page.
 // @author       pankaj
 // @match        https://kite.zerodha.com/*
@@ -19,6 +19,9 @@
 
   const BAR_ID = 'kpca-bar';
   const POSITION_KEY = 'kpca-bar-position'; // remembers where you dragged the bar
+  const RULES_KEY = 'kpca-rules-text'; // your saved trading rules
+  const RULES_OPEN_KEY = 'kpca-rules-open'; // whether the rules panel was left open
+  const RULES_PANEL_ID = 'kpca-rules-panel';
   const AUTO_COLLAPSE_ATTEMPTS = 20; // keep polling for ~6s while the table mounts
   const AUTO_COLLAPSE_INTERVAL_MS = 300;
 
@@ -75,13 +78,127 @@
     expandBtn.style.cssText = buttonStyle('#5a5a5a');
     expandBtn.addEventListener('click', () => setAllGroups(true));
 
+    const rulesBtn = document.createElement('button');
+    rulesBtn.type = 'button';
+    rulesBtn.textContent = 'Rules';
+    rulesBtn.title = 'Show / hide your trading rules';
+    rulesBtn.style.cssText = buttonStyle('#e07b39');
+
     bar.appendChild(handle);
     bar.appendChild(collapseBtn);
     bar.appendChild(expandBtn);
+    bar.appendChild(rulesBtn);
     document.body.appendChild(bar);
+
+    const panel = createRulesPanel();
+    bar.appendChild(panel);
+    rulesBtn.addEventListener('click', () => setRulesOpen(bar, panel, panel.style.display === 'none'));
 
     restorePosition(bar);
     makeDraggable(bar, handle);
+
+    // Re-open the panel if it was open last time, so your rules are in view
+    // as soon as you land on Positions.
+    if (readStorage(RULES_OPEN_KEY) === '1') setRulesOpen(bar, panel, true);
+  }
+
+  function readStorage(key) {
+    try {
+      return localStorage.getItem(key);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function writeStorage(key, value) {
+    try {
+      localStorage.setItem(key, value);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // A small notes panel for quick trading rules. It saves to localStorage as
+  // you type, so there's no Save button to forget.
+  function createRulesPanel() {
+    const panel = document.createElement('div');
+    panel.id = RULES_PANEL_ID;
+    panel.style.cssText =
+      'display:none;position:absolute;right:0;width:min(480px, calc(100vw - 40px));padding:8px;' +
+      'border-radius:6px;background:#1f1f1f;border:1px solid #3a3a3a;' +
+      'box-shadow:0 4px 14px rgba(0,0,0,.5);color:#ddd;font-size:12px;';
+
+    const header = document.createElement('div');
+    header.style.cssText =
+      'display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;' +
+      'font-weight:600;color:#e07b39;';
+    const title = document.createElement('span');
+    title.textContent = 'My trading rules';
+    const status = document.createElement('span');
+    status.style.cssText = 'font-weight:400;color:#777;font-size:11px;';
+    header.appendChild(title);
+    header.appendChild(status);
+
+    const textarea = document.createElement('textarea');
+    textarea.value = readStorage(RULES_KEY) || '';
+    textarea.placeholder = 'e.g.\n1. No new trades in the first 15 min\n2. Exit at max loss — no averaging\n3. Max 3 trades a day';
+    textarea.spellcheck = false;
+    textarea.style.cssText =
+      'display:block;width:100%;box-sizing:border-box;min-height:52px;max-height:50vh;' +
+      'resize:vertical;overflow-y:auto;padding:6px 8px;' +
+      'font-size:13px;font-weight:700;line-height:1.5;font-family:inherit;' +
+      'color:#eee;background:#2a2a2a;border:1px solid #3a3a3a;border-radius:4px;outline:none;';
+    textarea.rows = 3;
+
+    // Grow/shrink to fit the text, so a few lines don't leave empty space.
+    const fitToContent = () => {
+      textarea.style.height = 'auto';
+      textarea.style.height = `${textarea.scrollHeight + 2}px`;
+    };
+    textarea.addEventListener('input', fitToContent);
+    panel.addEventListener('kpca:shown', fitToContent);
+
+    let saveTimer = null;
+    textarea.addEventListener('input', () => {
+      status.textContent = 'Saving…';
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => {
+        status.textContent = writeStorage(RULES_KEY, textarea.value) ? 'Saved' : 'Could not save';
+      }, 400);
+    });
+
+    // Kite has single-key keyboard shortcuts (B, S, etc.). Keep keystrokes
+    // typed into the notes from reaching them.
+    ['keydown', 'keyup', 'keypress'].forEach((type) =>
+      textarea.addEventListener(type, (e) => e.stopPropagation())
+    );
+
+    panel.appendChild(header);
+    panel.appendChild(textarea);
+    return panel;
+  }
+
+  function setRulesOpen(bar, panel, open) {
+    if (open) {
+      // Open above the bar normally, or below it if the bar has been dragged
+      // near the top of the screen.
+      panel.style.display = 'block';
+      panel.dispatchEvent(new Event('kpca:shown')); // size the textarea now that it's visible
+      const roomAbove = bar.getBoundingClientRect().top;
+      const below = roomAbove < panel.offsetHeight + 10;
+      panel.style.bottom = below ? 'auto' : 'calc(100% + 8px)';
+      panel.style.top = below ? 'calc(100% + 8px)' : 'auto';
+    } else {
+      panel.style.display = 'none';
+    }
+    writeStorage(RULES_OPEN_KEY, open ? '1' : '0');
+  }
+
+  // After the bar moves, flip the open panel above/below as needed.
+  function refreshRulesPlacement(bar) {
+    const panel = document.getElementById(RULES_PANEL_ID);
+    if (panel && panel.style.display !== 'none') setRulesOpen(bar, panel, true);
   }
 
   // Switch from right/bottom anchoring to explicit left/top, clamped so the
@@ -122,6 +239,7 @@
       } catch (e) {
         // storage blocked — position just won't persist
       }
+      refreshRulesPlacement(bar);
     };
 
     handle.addEventListener('pointerdown', (e) => {
@@ -143,6 +261,7 @@
       } catch (e) {
         // ignore
       }
+      refreshRulesPlacement(bar);
     });
   }
 

@@ -42,6 +42,12 @@ files, just open the raw file in your browser and it'll prompt you to install it
 - Drag the **⋮⋮** grip on the left of the buttons to move them anywhere on
   screen. The position is remembered. Double-click the grip to put them back
   in the bottom-right corner.
+- Click **Rules** to open a small notes panel for your trading rules (e.g.
+  "max 3 trades a day", "no averaging losers"). It saves as you type. If you
+  leave it open, it stays open the next time you visit Positions. Click
+  **Rules** again to hide it. The notes are stored in your browser's
+  `localStorage` for kite.zerodha.com, so they stay on this browser only, and
+  clearing site data deletes them.
 
 ## How it works
 
